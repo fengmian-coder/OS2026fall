@@ -2,7 +2,11 @@
 
     .macro SAVE_ALL
 
-    csrw sscratch, sp
+    # U-mode has a kernel stack in sscratch. S-mode has zero there.
+    csrrw sp, sscratch, sp
+    bnez sp, 1f
+    csrr sp, sscratch
+1:
 
     addi sp, sp, -36 * REGBYTES
     # save x registers
@@ -54,14 +58,20 @@
     STORE s4, 35*REGBYTES(sp)
     .endm
 
-    # Lab5: extend stack selection and restoration for U-mode traps.
     .macro RESTORE_ALL
 
     #lab3 function1 2414029
 
     # Restore sstatus and sepc
     LOAD t0, 32*REGBYTES(sp)
-    csrw sstatus, t0
+    # A later U-mode trap must enter at the top of this kernel stack.
+    andi t1, t0, SSTATUS_SPP
+    bnez t1, 1f
+    addi t1, sp, 36 * REGBYTES
+    csrw sscratch, t1
+    j 2f
+1:  csrw sscratch, zero
+2:  csrw sstatus, t0
 
     LOAD t0, 33*REGBYTES(sp)
     csrw sepc, t0

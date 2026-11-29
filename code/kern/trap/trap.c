@@ -2,6 +2,7 @@
 #include <clock.h>
 #include <console.h>
 #include <defs.h>
+#include <error.h>
 #include <kdebug.h>
 #include <memlayout.h>
 #include <mmu.h>
@@ -9,6 +10,8 @@
 #include <stdio.h>
 #include <trap.h>
 #include <proc.h>
+#include <sched.h>
+#include <syscall.h>
 
 #define TICK_NUM 100
 
@@ -128,8 +131,22 @@ void interrupt_handler(struct trapframe *tf) {
 /* lab3 function2: exception_handler
  * 异常处理
  */
-// lab5 function1 YOUR CODE: handle user ecalls and user exceptions.
+// lab5 function1 2414029: handle user ecalls and user exceptions.
 void exception_handler(struct trapframe *tf) {
+    if (tf->cause == CAUSE_USER_ECALL) {
+        // ecall has a fixed 32-bit encoding. fork must copy the advanced PC.
+        tf->epc += 4;
+        syscall();
+        return;
+    }
+
+    if (!trap_in_kernel(tf)) {
+        cprintf("User exception: cause %lu, epc %08lx, address %08lx\n",
+                tf->cause, tf->epc, tf->badvaddr);
+        do_exit(-E_KILLED);
+        return;
+    }
+
     switch (tf->cause) {
 
 
@@ -190,6 +207,28 @@ static inline void trap_dispatch(struct trapframe *tf) {
  * trapframe and then uses the sret instruction to return from the exception.
  * */
 void trap(struct trapframe *tf) {
-    // dispatch based on what type of trap occurred
+    if (current == NULL) {
+        trap_dispatch(tf);
+        return;
+    }
+
+    // Keep the live frame visible to syscalls, and preserve it across nesting.
+    struct trapframe *previous = current->tf;
+    bool from_user = !trap_in_kernel(tf);
+    current->tf = tf;
     trap_dispatch(tf);
+    current->tf = previous;
+
+    if (from_user) {
+        if (current->flags & PF_EXITING) {
+            do_exit(-E_KILLED);
+        }
+        if (current->need_resched) {
+            schedule();
+        }
+        // A process can be killed while descheduled inside this trap.
+        if (current->flags & PF_EXITING) {
+            do_exit(-E_KILLED);
+        }
+    }
 }
