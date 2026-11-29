@@ -223,6 +223,35 @@ out:
     return ret;
 }
 
+// Commit only after all allocations succeed. The child is not yet runnable.
+static void protect_cow_mappings(struct mm_struct *to, struct mm_struct *from)
+{
+    list_entry_t *list = &to->mmap_list;
+    for (list_entry_t *le = list_next(list); le != list; le = list_next(le))
+    {
+        struct vma_struct *vma = le2vma(le, list_link);
+        uintptr_t addr = vma->vm_start;
+        while (addr < vma->vm_end)
+        {
+            pte_t *child = get_pte(to->pgdir, addr, 0);
+            if (child == NULL)
+            {
+                addr = ROUNDDOWN(addr, PTSIZE) + PTSIZE;
+                continue;
+            }
+            if ((*child & (PTE_V | PTE_U | PTE_W)) == (PTE_V | PTE_U | PTE_W))
+            {
+                pte_t *parent = get_pte(from->pgdir, addr, 0);
+                *parent = (*parent & ~PTE_W) | PTE_COW;
+                *child = (*child & ~PTE_W) | PTE_COW;
+            }
+            addr += PGSIZE;
+        }
+    }
+    // Drop cached writable translations before returning to the parent.
+    asm volatile("sfence.vma" ::: "memory");
+}
+
 // lab5 function3 2414029: caller holds the source mm lock.
 int dup_mmap(struct mm_struct *to, struct mm_struct *from)
 {
@@ -245,12 +274,13 @@ int dup_mmap(struct mm_struct *to, struct mm_struct *from)
         }
 
         insert_vma_struct(to, vma);
-        ret = copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, 0);
+        ret = copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, 1);
         if (ret != 0)
         {
             goto failed;
         }
     }
+    protect_cow_mappings(to, from);
     return 0;
 
 failed:
@@ -295,14 +325,85 @@ bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len
     return 1;
 }
 
+// The caller holds mm_lock; user write permissions have been checked.
+static int resolve_cow(struct mm_struct *mm, uintptr_t addr, pte_t pte)
+{
+    struct Page *old = pte2page(pte);
+    uint32_t perm = (pte & PTE_USER) | PTE_W;
+    if (page_ref(old) == 1)
+    {
+        return page_insert(mm->pgdir, old, addr, perm);
+    }
+
+    struct Page *page = alloc_page();
+    if (page == NULL)
+    {
+        return -E_NO_MEM;
+    }
+    memcpy(page2kva(page), page2kva(old), PGSIZE);
+    int ret = page_insert(mm->pgdir, page, addr, perm);
+    if (ret != 0)
+    {
+        free_page(page);
+    }
+    return ret;
+}
+
+int do_pgfault(struct mm_struct *mm, uint32_t error_code, uintptr_t addr)
+{
+    if (mm == NULL || error_code != CAUSE_STORE_PAGE_FAULT)
+    {
+        return -E_INVAL;
+    }
+
+    int ret = -E_INVAL;
+    lock_mm(mm);
+    if (user_mem_check(mm, addr, 1, 1))
+    {
+        pte_t *pte = get_pte(mm->pgdir, addr, 0);
+        const pte_t need = PTE_V | PTE_U | PTE_COW;
+        if (pte != NULL && (*pte & (need | PTE_W)) == need)
+        {
+            ret = resolve_cow(mm, ROUNDDOWN(addr, PGSIZE), *pte);
+        }
+    }
+    unlock_mm(mm);
+    return ret;
+}
+
 bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
 {
-    if (!user_mem_check(mm, (uintptr_t)dst, len, 1))
+    uintptr_t start = (uintptr_t)dst;
+    lock_mm(mm);
+    if (!user_mem_check(mm, start, len, 1))
     {
-        return 0;
+        goto failed;
+    }
+    if (mm != NULL)
+    {
+        // Prepare all pages before writing any bytes to the user buffer.
+        for (uintptr_t addr = ROUNDDOWN(start, PGSIZE); addr < start + len; addr += PGSIZE)
+        {
+            pte_t *pte = get_pte(mm->pgdir, addr, 0);
+            const pte_t need = PTE_V | PTE_U;
+            if (pte == NULL || (*pte & need) != need)
+            {
+                goto failed;
+            }
+            if (!(*pte & PTE_W) &&
+                (!(*pte & PTE_COW) || resolve_cow(mm, addr, *pte) != 0))
+            {
+                goto failed;
+            }
+        }
     }
     memcpy(dst, src, len);
+    unlock_mm(mm);
     return 1;
+
+failed:
+    unlock_mm(mm);
+    return 0;
 }
 
 // vmm_init - initialize virtual memory management

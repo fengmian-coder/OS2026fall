@@ -574,6 +574,11 @@ int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool shar
             struct Page *page = source;
             uint32_t perm = *ptep & PTE_USER;
 
+            if (*ptep & PTE_COW)
+            {
+                perm |= share ? PTE_COW : PTE_W;
+            }
+
             if (!share)
             {
                 page = alloc_page();
@@ -615,7 +620,7 @@ void tlb_invalidate(pde_t *pgdir, uintptr_t la)
 {
     // flush_tlb();
     // The flush_tlb flush the entire TLB, is there any better way?
-    asm volatile("sfence.vma %0" : : "r"(la));
+    asm volatile("sfence.vma %0" : : "r"(la) : "memory");
 }
 
 // pgdir_alloc_page - call alloc_page & page_insert functions to

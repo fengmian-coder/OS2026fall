@@ -12,6 +12,7 @@
 #include <proc.h>
 #include <sched.h>
 #include <syscall.h>
+#include <vmm.h>
 
 #define TICK_NUM 100
 
@@ -141,6 +142,17 @@ void exception_handler(struct trapframe *tf) {
     }
 
     if (!trap_in_kernel(tf)) {
+        if (tf->cause == CAUSE_STORE_PAGE_FAULT && current != NULL) {
+            int ret = do_pgfault(current->mm, tf->cause, tf->badvaddr);
+            if (ret == 0) {
+                // Retry the original store with the new writable mapping.
+                return;
+            }
+            if (ret == -E_NO_MEM) {
+                do_exit(ret);
+                return;
+            }
+        }
         cprintf("User exception: cause %lu, epc %08lx, address %08lx\n",
                 tf->cause, tf->epc, tf->badvaddr);
         do_exit(-E_KILLED);

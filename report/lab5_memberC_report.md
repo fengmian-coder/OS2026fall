@@ -84,7 +84,7 @@ QEMU 的 `trans_ecall()` 生成异常 helper 调用，`riscv_cpu_do_interrupt()`
 
 ## 七、操作系统原理与尚未覆盖的内容
 
-`sscratch` 把用户栈与内核栈切换衔接起来；trapframe 保存跨特权级返回所需的状态，调用约定决定传参和返回值的寄存器。当前测试覆盖单核 QEMU 上的系统调用、异常返回与调度，COW 写缺页和多核 TLB 同步留待扩展。
+`sscratch` 把用户栈与内核栈切换衔接起来；trapframe 保存跨特权级返回所需的状态，调用约定决定传参和返回值的寄存器。当前测试覆盖单核 QEMU 上的系统调用、异常返回与调度，后续 [COW Challenge](lab5_cow_challenge.md) 已验证写缺页，多核 TLB 同步仍未覆盖。
 
 ## 八、实验总结
 

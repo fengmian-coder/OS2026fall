@@ -1,5 +1,7 @@
 # Lab5 A 部分实现与验证
 
+本文记录必做阶段的逐页复制实现。后续 COW fork 集成见 [Challenge 报告](lab5_cow_challenge.md)。
+
 ## 实现
 
 - `copy_range(to, from, start, end, share)` 遍历页对齐的用户区间 `[start, end)`。源页表不存在时跳到下一个叶级页表边界，源页表项无效时跳过该页。普通 fork 为每个有效源页分配新物理页并复制整页内容，使用源 PTE 的 `PTE_USER` 权限掩码（R/W/X/U/V）调用 `page_insert()`。子页映射的引用计数由 `page_insert()` 增加，父页的引用计数保持原值。现有接口中的 `share=1` 表示显式共享源物理页；普通 fork 始终使用 `share=0`。

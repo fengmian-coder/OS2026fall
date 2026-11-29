@@ -964,7 +964,7 @@ copy_mm(uint32_t clone_flags, struct proc_struct *proc)
         goto good_mm;
     }
 
-    // Ordinary fork creates an independent address space.
+    // Ordinary fork creates a separate address space with COW pages.
     if ((mm = mm_create()) == NULL) {
         return ret;
     }
@@ -1107,9 +1107,10 @@ wait_store_valid(struct mm_struct *mm, int *store)
 
         for (; addr < end; addr += PGSIZE) {
             pte_t *ptep = get_pte(mm->pgdir, addr, 0);
-            uint32_t need = PTE_V | PTE_U | PTE_W;
+            uint32_t need = PTE_V | PTE_U;
 
-            if (ptep == NULL || (*ptep & need) != need) {
+            if (ptep == NULL || (*ptep & need) != need ||
+                !(*ptep & (PTE_W | PTE_COW))) {
                 return 0;
             }
         }
