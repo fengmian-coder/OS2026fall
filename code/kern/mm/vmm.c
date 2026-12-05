@@ -59,6 +59,7 @@ void print_mm(char *name, struct mm_struct *mm)
 
 static void check_vmm(void);
 static void check_vma_struct(void);
+static void check_mm_map(void);
 static void check_pgfault(void);
 
 // mm_create -  alloc a mm_struct & initialize it.
@@ -191,36 +192,40 @@ void mm_destroy(struct mm_struct *mm)
 int mm_map(struct mm_struct *mm, uintptr_t addr, size_t len, uint32_t vm_flags,
            struct vma_struct **vma_store)
 {
-    uintptr_t start = ROUNDDOWN(addr, PGSIZE), end = ROUNDUP(addr + len, PGSIZE);
-    if (!USER_ACCESS(start, end))
+    if (addr < USERBASE || addr >= USERTOP || len == 0 || len > USERTOP - addr)
     {
         return -E_INVAL;
     }
 
     assert(mm != NULL);
+    uintptr_t start = ROUNDDOWN(addr, PGSIZE), end = ROUNDUP(addr + len, PGSIZE);
 
-    int ret = -E_INVAL;
-
-    struct vma_struct *vma;
-    if ((vma = find_vma(mm, start)) != NULL && end > vma->vm_start)
+    // find_vma only finds a VMA containing start. This range may start in a gap.
+    list_entry_t *list = &mm->mmap_list;
+    for (list_entry_t *le = list_next(list); le != list; le = list_next(le))
     {
-        goto out;
+        struct vma_struct *vma = le2vma(le, list_link);
+        if (vma->vm_start >= end)
+        {
+            break;
+        }
+        if (vma->vm_end > start)
+        {
+            return -E_INVAL;
+        }
     }
-    ret = -E_NO_MEM;
 
-    if ((vma = vma_create(start, end, vm_flags)) == NULL)
+    struct vma_struct *vma = vma_create(start, end, vm_flags);
+    if (vma == NULL)
     {
-        goto out;
+        return -E_NO_MEM;
     }
     insert_vma_struct(mm, vma);
     if (vma_store != NULL)
     {
         *vma_store = vma;
     }
-    ret = 0;
-
-out:
-    return ret;
+    return 0;
 }
 
 // Commit only after all allocations succeed. The child is not yet runnable.
@@ -418,9 +423,33 @@ static void
 check_vmm(void)
 {
     check_vma_struct();
+    check_mm_map();
     // check_pgfault();
 
     cprintf("check_vmm() succeeded.\n");
+}
+
+static void
+check_mm_map(void)
+{
+    struct mm_struct *mm = mm_create();
+    assert(mm != NULL);
+
+    uintptr_t start = USERBASE + PGSIZE;
+    assert(mm_map(mm, start, PGSIZE, VM_READ, NULL) == 0);
+    // Starting in a gap and rounding into an existing VMA both overlap.
+    assert(mm_map(mm, USERBASE, 2 * PGSIZE, VM_READ, NULL) == -E_INVAL);
+    assert(mm_map(mm, USERBASE, PGSIZE + 1, VM_READ, NULL) == -E_INVAL);
+    assert(mm_map(mm, start, PGSIZE, VM_WRITE, NULL) == -E_INVAL);
+    assert(mm_map(mm, USERBASE + 1, 0, VM_READ, NULL) == -E_INVAL);
+    assert(mm_map(mm, USERBASE, (size_t)-1, VM_READ, NULL) == -E_INVAL);
+    assert(mm->map_count == 1);
+
+    assert(mm_map(mm, USERBASE, PGSIZE, VM_READ, NULL) == 0);
+    assert(mm_map(mm, start + PGSIZE, PGSIZE, VM_WRITE, NULL) == 0);
+    assert(mm->map_count == 3);
+    mm_destroy(mm);
+    cprintf("check_mm_map() succeeded.\n");
 }
 
 static void
