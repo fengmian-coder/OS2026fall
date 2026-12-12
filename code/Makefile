@@ -1,4 +1,4 @@
-PROJ	:= lab5
+PROJ	:= lab6
 EMPTY	:=
 SPACE	:= $(EMPTY) $(EMPTY)
 SLASH	:= /
@@ -14,7 +14,6 @@ endif
 ifndef QEMU
 QEMU := qemu-system-riscv64
 endif
-GDBPORT ?= 1234
 
 ifndef SPIKE
 SPIKE := spike
@@ -103,7 +102,8 @@ $(call add_files_cc,$(call listf_cc,$(LIBDIR)),libs,)
 # -------------------------------------------------------------------
 # user programs
 
-UINCLUDE	+= user/libs/
+UINCLUDE	+= user/include/ \
+			   user/libs/
 
 USRCDIR		+= user
 
@@ -113,10 +113,7 @@ UCFLAGS		+= $(addprefix -I,$(UINCLUDE))
 USER_BINS	:=
 
 $(call add_files_cc,$(call listf_cc,$(ULIBDIR)),ulibs,$(UCFLAGS))
-$(call add_files_cc,$(filter-out user/divzero.c,$(call listf_cc,$(USRCDIR))),uprog,$(UCFLAGS))
-# With the lab toolchain, -O0 retains the divide instruction for this ISA test.
-$(call add_files_cc,user/divzero.c,uprog,$(UCFLAGS) -O0)
-$(call objfile,user/divzero.c): Makefile
+$(call add_files_cc,$(call listf_cc,$(USRCDIR)),uprog,$(UCFLAGS))
 
 UOBJS	:= $(call read_packet,ulibs libs)
 
@@ -142,6 +139,7 @@ KINCLUDE	+= kern/debug/ \
 			   kern/mm/ \
 			   kern/libs/ \
 			   kern/sync/ \
+			   kern/fs/    \
 			   kern/process \
 			   kern/schedule \
 			   kern/syscall
@@ -153,15 +151,13 @@ KSRCDIR		+= kern/init \
 			   kern/trap \
 			   kern/mm \
 			   kern/sync \
+			   kern/fs    \
 			   kern/process \
 			   kern/schedule \
 			   kern/syscall
 
 KCFLAGS		+= $(addprefix -I,$(KINCLUDE))
 
-ifeq ($(MAKECMDGOALS),test)
-KCFLAGS += -Ducore_test
-endif
 $(call add_files_cc,$(call listf_cc,$(KSRCDIR)),kernel,$(KCFLAGS))
 
 KOBJS	= $(call read_packet,kernel libs)
@@ -184,6 +180,8 @@ $(call create_target,kernel)
 # create ucore.img
 UCOREIMG	:= $(call totarget,ucore.img)
 
+# $(UCOREIMG): $(kernel)
+#	cd ../../riscv-pk && rm -rf build && mkdir build && cd build && ../configure --prefix=$(RISCV) --host=riscv64-unknown-elf --with-payload=../../labcodes/$(PROJ)/$(kernel)  --disable-fp-emulation && make && cp bbl ../../labcodes/$(PROJ)/$(UCOREIMG)
 
 $(UCOREIMG): $(kernel)
 	$(OBJCOPY) $(kernel) --strip-all -O binary $@
@@ -213,38 +211,42 @@ TARGETS: $(TARGETS)
 
 .DEFAULT_GOAL := TARGETS
 
-.PHONY: qemu debug gdb spike test
-qemu test: $(UCOREIMG)
-	$(V)$(QEMU) \
-		-machine virt \
-		-nographic \
-		-bios default \
-		-kernel $(UCOREIMG)
+QEMUOPTS = -hda $(UCOREIMG) -drive file=$(SWAPIMG),media=disk,cache=writeback
 
-debug: $(UCOREIMG)
+.PHONY: qemu spike
+qemu: $(UCOREIMG) $(SWAPIMG) $(SFSIMG)
+#	$(V)$(QEMU) -kernel $(UCOREIMG) -nographic
 	$(V)$(QEMU) \
 		-machine virt \
 		-nographic \
 		-bios default \
-		-kernel $(UCOREIMG) \
-		-gdb tcp:127.0.0.1:$(GDBPORT) -S
+		-device loader,file=$(UCOREIMG),addr=0x80200000
+
+debug: $(UCOREIMG) $(SWAPIMG) $(SFSIMG)
+	$(V)$(QEMU) \
+		-machine virt \
+		-nographic \
+		-bios default \
+		-device loader,file=$(UCOREIMG),addr=0x80200000\
+		-s -S
 
 gdb:
-	$(GDB) \
+	riscv64-unknown-elf-gdb \
     -ex 'file bin/kernel' \
     -ex 'set arch riscv:rv64' \
-    -ex 'target remote 127.0.0.1:$(GDBPORT)'
+    -ex 'target remote localhost:1234'
 
 spike: $(UCOREIMG)
 	$(V)$(SPIKE) $(UCOREIMG)
 
 RUN_PREFIX	:= _binary_$(OBJDIR)_$(USER_PREFIX)
+MAKEOPTS	:= --quiet --no-print-directory
 
 run-%: build-%
 	$(V)$(SPIKE) $(UCOREIMG)
 
 run-nox-%: build-%
-	$(V)$(QEMU) -machine virt -nographic -bios default -kernel $(UCOREIMG)
+	$(V)$(QEMU) -serial mon:stdio $(QEMUOPTS) -nographic
 
 build-%: touch
 	$(V)$(MAKE) $(MAKEOPTS) "DEFS+=-DTEST=$* -DTESTSTART=$(RUN_PREFIX)$*_out_start -DTESTSIZE=$(RUN_PREFIX)$*_out_size"
@@ -259,14 +261,16 @@ TOUCH_FILES		:= kern/process/proc.c
 
 MAKEOPTS		:= --quiet --no-print-directory
 
+GRADE_TMP	:= /tmp/lab6_grade
+
 grade:
-	$(V)set -e; \
-	grade_tmp=$$(mktemp -d /tmp/lab5_grade.XXXXXX); \
-	trap '$(RM) -r "$$grade_tmp"' EXIT; \
-	tar --exclude=./$(BINDIR) --exclude=./$(OBJDIR) \
-	    --exclude=.git --exclude=.vscode --exclude=vcs -cf - . | tar -C "$$grade_tmp" -xf -; \
-	python3 tools/inject.py "$$grade_tmp"; \
-	cd "$$grade_tmp" && $(SH) tools/grade.sh
+	$(V)$(MAKE) $(MAKEOPTS) clean
+	$(V)$(RM) -rf $(GRADE_TMP)
+	$(V)$(MKDIR) $(GRADE_TMP)
+	$(V)tar -C . --exclude=.git --exclude=.vscode --exclude=vcs -cf - . | tar -C $(GRADE_TMP) -xf -
+	$(V)python3 tools/inject.py $(GRADE_TMP)
+	$(V)cd $(GRADE_TMP) && $(SH) tools/grade.sh
+	$(V)$(RM) -rf $(GRADE_TMP)
 
 touch:
 	$(V)$(foreach f,$(TOUCH_FILES),$(TOUCH) $(f))

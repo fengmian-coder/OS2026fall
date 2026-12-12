@@ -8,7 +8,6 @@
 #define E_NO_MEM            4   // Request failed due to memory shortage
 #define E_NO_FREE_PROC      5   // Attempt to create a new process beyond
 #define E_FAULT             6   // Memory fault
-
 #define E_SWAP_FAULT        7   // SWAP READ/WRITE fault
 #define E_INVAL_ELF         8   // Invalid elf file
 #define E_KILLED            9   // Process is killed

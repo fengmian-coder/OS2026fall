@@ -89,7 +89,7 @@ static void *__slob_get_free_pages(gfp_t gfp, int order)
 
 static inline void __slob_free_pages(unsigned long kva, int order)
 {
-	free_pages(kva2page((void *)kva), 1 << order);
+	free_pages(kva2page(kva), 1 << order);
 }
 
 static void slob_free(void *b, int size);
@@ -172,35 +172,22 @@ static void slob_free(void *block, int size)
 		if (cur >= cur->next && (b > cur || b < cur->next))
 			break;
 
-	slob_t *next = cur->next;
-	// Keep free blocks page-local so a fully free arena page is identifiable.
-	if (b + b->units == next &&
-	    ROUNDDOWN((uintptr_t)b, PAGE_SIZE) == ROUNDDOWN((uintptr_t)next, PAGE_SIZE))
+	if (b + b->units == cur->next)
 	{
-		b->units += next->units;
-		b->next = next->next;
+		b->units += cur->next->units;
+		b->next = cur->next->next;
 	}
 	else
-		b->next = next;
+		b->next = cur->next;
 
-	if (cur + cur->units == b &&
-	    ROUNDDOWN((uintptr_t)cur, PAGE_SIZE) == ROUNDDOWN((uintptr_t)b, PAGE_SIZE))
+	if (cur + cur->units == b)
 	{
 		cur->units += b->units;
 		cur->next = b->next;
-		b = cur;
 	}
 	else
 		cur->next = b;
 
-	// A full-page insertion from slob_alloc grows the arena.
-	if (size != PAGE_SIZE && b->units == SLOB_UNITS(PAGE_SIZE))
-	{
-		while (cur->next != b)
-			cur = cur->next;
-		cur->next = b->next;
-		__slob_free_pages((uintptr_t)b, 0);
-	}
 	slobfree = cur;
 
 	spin_unlock_irqrestore(&slob_lock, flags);

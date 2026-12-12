@@ -1,22 +1,26 @@
-#include <assert.h>
-#include <clock.h>
-#include <console.h>
 #include <defs.h>
-#include <error.h>
-#include <kdebug.h>
-#include <memlayout.h>
 #include <mmu.h>
+#include <memlayout.h>
+#include <clock.h>
+#include <trap.h>
 #include <riscv.h>
 #include <stdio.h>
-#include <trap.h>
-#include <proc.h>
-#include <sched.h>
-#include <syscall.h>
+#include <assert.h>
+#include <console.h>
 #include <vmm.h>
+#include <kdebug.h>
+#include <unistd.h>
+#include <syscall.h>
+#include <error.h>
+#include <sched.h>
+#include <sync.h>
+#include <sbi.h>
+#include <proc.h>
 
 #define TICK_NUM 100
 
-static void print_ticks() {
+static void print_ticks()
+{
     cprintf("%d ticks\n", TICK_NUM);
 #ifdef DEBUG_GRADE
     cprintf("End of Test.\n");
@@ -24,35 +28,37 @@ static void print_ticks() {
 #endif
 }
 
-/* idt_init - initialize IDT to each of the entry points in kern/trap/vectors.S
- */
-void idt_init(void) {
-
+/* idt_init - initialize IDT to each of the entry points in kern/trap/vectors.S */
+void idt_init(void)
+{
     extern void __alltraps(void);
-    /* Set sup0 scratch register to 0, indicating to exception vector
-       that we are presently executing in the kernel */
+    /* Set sscratch register to 0, indicating to exception vector that we are
+     * presently executing in the kernel */
     write_csr(sscratch, 0);
     /* Set the exception vector address */
     write_csr(stvec, &__alltraps);
-    /* Allow supervisor-mode access to user pages when required by VMM. */
-    set_csr(sstatus, SSTATUS_PUM);
+    /* Allow kernel to access user memory */
+    set_csr(sstatus, SSTATUS_SUM);
 }
 
 /* trap_in_kernel - test if trap happened in kernel */
-bool trap_in_kernel(struct trapframe *tf) {
+bool trap_in_kernel(struct trapframe *tf)
+{
     return (tf->status & SSTATUS_SPP) != 0;
 }
 
-void print_trapframe(struct trapframe *tf) {
+void print_trapframe(struct trapframe *tf)
+{
     cprintf("trapframe at %p\n", tf);
     print_regs(&tf->gpr);
     cprintf("  status   0x%08x\n", tf->status);
     cprintf("  epc      0x%08x\n", tf->epc);
-    cprintf("  badvaddr 0x%08x\n", tf->badvaddr);
+    cprintf("  tval 0x%08x\n", tf->tval);
     cprintf("  cause    0x%08x\n", tf->cause);
 }
 
-void print_regs(struct pushregs *gpr) {
+void print_regs(struct pushregs *gpr)
+{
     cprintf("  zero     0x%08x\n", gpr->zero);
     cprintf("  ra       0x%08x\n", gpr->ra);
     cprintf("  sp       0x%08x\n", gpr->sp);
@@ -87,160 +93,63 @@ void print_regs(struct pushregs *gpr) {
     cprintf("  t6       0x%08x\n", gpr->t6);
 }
 
-//lab3 function2 2412074
+extern struct mm_struct *check_mm_struct;
+
+//lab6 function1-2 YOUR CODE update interrupt_handler
+
+void kernel_execve_ret(struct trapframe *tf, uintptr_t kstacktop);
 
 
-void interrupt_handler(struct trapframe *tf) {
-    // 去掉 scause 的最高位，得到中断原因编号
-    uintptr_t cause = tf->cause & (((uintptr_t)-1) >> 1);
-
-    switch (cause) {
-        case IRQ_S_TIMER:
-            // Re-arm the timer before returning from the interrupt.
-            clock_set_next_event();
-            ticks++;
-
-            // Let the idle loop/scheduler know that a reschedule is needed.
-            if (current != NULL) {
-                current->need_resched = 1;
-            }
-
-            if (ticks % TICK_NUM == 0) {
-                print_ticks();
-            }
-            break;
-
-        case IRQ_S_SOFT:
-            // 处理Supervisor软件中断
-            cprintf("Supervisor software interrupt\n");
-            break;
+//lab5 请补充你在lab5中的代码
 
 
-        default:
-             // 未知中断：输出原因编号
-             cprintf("Unknown interrupt: cause %d\n", (int)cause);
-
-             // 输出完整的TrapFrame用于调试
-             print_trapframe(tf);
-             break;
-
-    }
-}
-
-
-
-/* lab3 function2: exception_handler
- * 异常处理
- */
-// lab5 function1 2414029: handle user ecalls and user exceptions.
-void exception_handler(struct trapframe *tf) {
-    if (tf->cause == CAUSE_USER_ECALL) {
-        // ecall has a fixed 32-bit encoding. fork must copy the advanced PC.
-        tf->epc += 4;
-        syscall();
-        return;
-    }
-
-    if (!trap_in_kernel(tf)) {
-        if (tf->cause == CAUSE_STORE_PAGE_FAULT && current != NULL) {
-            int ret = do_pgfault(current->mm, tf->cause, tf->badvaddr);
-            if (ret == 0) {
-                // Retry the original store with the new writable mapping.
-                return;
-            }
-            if (ret == -E_NO_MEM) {
-                do_exit(ret);
-                return;
-            }
-        }
-        cprintf("User exception: cause %lu, epc %08lx, address %08lx\n",
-                tf->cause, tf->epc, tf->badvaddr);
-        do_exit(-E_KILLED);
-        return;
-    }
-
-    switch (tf->cause) {
-
-
-case CAUSE_BREAKPOINT: {
-    // 输出断点异常发生的位置
-    cprintf("Breakpoint at 0x%08x\n", tf->epc);
-
-    // 读取断点指令的低16位
-    uint16_t insn = *(const uint16_t *)(uintptr_t)tf->epc;
-
-    // 根据指令长度更新异常返回地址
-    // 压缩指令为2字节，普通指令为4字节
-    if ((insn & 0x3) == 0x3) {
-        tf->epc += 4;
-    } else {
-        tf->epc += 2;
-    }
-    break;
-}
-
-
-    case CAUSE_ILLEGAL_INSTRUCTION: {
-    cprintf("Illegal instruction at 0x%08x\n", tf->epc);
-
-    uint16_t insn = *(const uint16_t *)(uintptr_t)tf->epc;
-
-    if ((insn & 0x3) == 0x3) {
-        tf->epc += 4;
-    } else {
-        tf->epc += 2;
-    }
-    break;
-}
-
-    default:
-        // 未知异常：输出完整TrapFrame便于调试
-        print_trapframe(tf);
-        break;
-    }
-}
-
-
-
-static inline void trap_dispatch(struct trapframe *tf) {
-    if ((intptr_t)tf->cause < 0) {
+static inline void trap_dispatch(struct trapframe *tf)
+{
+    if ((intptr_t)tf->cause < 0)
+    {
         // interrupts
         interrupt_handler(tf);
-    } else {
+    }
+    else
+    {
         // exceptions
         exception_handler(tf);
     }
 }
 
 /* *
- * trap - handles or dispatches an exception/interrupt. if and when trap()
- * returns,
+ * trap - handles or dispatches an exception/interrupt. if and when trap() returns,
  * the code in kern/trap/trapentry.S restores the old CPU state saved in the
- * trapframe and then uses the sret instruction to return from the exception.
+ * trapframe and then uses the iret instruction to return from the exception.
  * */
-void trap(struct trapframe *tf) {
-    if (current == NULL) {
+void trap(struct trapframe *tf)
+{
+    // dispatch based on what type of trap occurred
+    //    cputs("some trap");
+    if (current == NULL)
+    {
         trap_dispatch(tf);
-        return;
     }
+    else
+    {
+        struct trapframe *otf = current->tf;
+        current->tf = tf;
 
-    // Keep the live frame visible to syscalls, and preserve it across nesting.
-    struct trapframe *previous = current->tf;
-    bool from_user = !trap_in_kernel(tf);
-    current->tf = tf;
-    trap_dispatch(tf);
-    current->tf = previous;
+        bool in_kernel = trap_in_kernel(tf);
 
-    if (from_user) {
-        if (current->flags & PF_EXITING) {
-            do_exit(-E_KILLED);
-        }
-        if (current->need_resched) {
-            schedule();
-        }
-        // A process can be killed while descheduled inside this trap.
-        if (current->flags & PF_EXITING) {
-            do_exit(-E_KILLED);
+        trap_dispatch(tf);
+
+        current->tf = otf;
+        if (!in_kernel)
+        {
+            if (current->flags & PF_EXITING)
+            {
+                do_exit(-E_KILLED);
+            }
+            if (current->need_resched)
+            {
+                schedule();
+            }
         }
     }
 }

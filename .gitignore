@@ -1,6 +1,7 @@
 /code/bin/
 /code/obj/
 /lab5_materials/
+/lab6_materials/
 /code/.gdb.in
 /code/.qemu.out
 /code/cscope*
