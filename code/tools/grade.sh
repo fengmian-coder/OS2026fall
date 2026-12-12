@@ -46,7 +46,7 @@ qemu="$(make_print qemu)"
 qemu_out="$(make_print GRADE_QEMU_OUT)"
 
 if $qemu -nographic -help | grep -q '^-gdb'; then
-    qemugdb="-gdb tcp::$gdbport"
+    qemugdb="-gdb tcp:127.0.0.1:$gdbport"
 else
     qemugdb="-s -p $gdbport"
 fi
@@ -325,7 +325,7 @@ swapimg=$(make_print swapimg)
 
 ## set default qemu-options
 # qemuopts="-hda $osimg -drive file=$swapimg,media=disk,cache=writeback"
-qemuopts="-machine virt -nographic -bios default -device loader,file=bin/ucore.img,addr=0x80200000"
+qemuopts="-machine virt -bios default -kernel $osimg"
 
 ## set break-function, default is readline
 brkfun=readline

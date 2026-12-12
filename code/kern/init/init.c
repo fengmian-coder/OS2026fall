@@ -20,6 +20,7 @@ int kern_init(void)
 {
     extern char edata[], end[];
     memset(edata, 0, end - edata);
+    dtb_init(); // init dtb
     cons_init(); // init the console
 
     const char *message = "(THU.CST) os is loading ...";
@@ -28,8 +29,6 @@ int kern_init(void)
     print_kerninfo();
 
     // grade_backtrace();
-
-    dtb_init(); // init dtb
 
     pmm_init(); // init physical memory management
 

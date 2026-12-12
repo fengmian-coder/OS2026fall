@@ -113,7 +113,10 @@ UCFLAGS		+= $(addprefix -I,$(UINCLUDE))
 USER_BINS	:=
 
 $(call add_files_cc,$(call listf_cc,$(ULIBDIR)),ulibs,$(UCFLAGS))
-$(call add_files_cc,$(call listf_cc,$(USRCDIR)),uprog,$(UCFLAGS))
+$(call add_files_cc,$(filter-out user/divzero.c,$(call listf_cc,$(USRCDIR))),uprog,$(UCFLAGS))
+# With the lab toolchain, -O0 retains the divide instruction for this ISA test.
+$(call add_files_cc,user/divzero.c,uprog,$(UCFLAGS) -O0)
+$(call objfile,user/divzero.c): Makefile
 
 UOBJS	:= $(call read_packet,ulibs libs)
 
@@ -211,23 +214,20 @@ TARGETS: $(TARGETS)
 
 .DEFAULT_GOAL := TARGETS
 
-QEMUOPTS = -hda $(UCOREIMG) -drive file=$(SWAPIMG),media=disk,cache=writeback
-
-.PHONY: qemu spike
-qemu: $(UCOREIMG) $(SWAPIMG) $(SFSIMG)
-#	$(V)$(QEMU) -kernel $(UCOREIMG) -nographic
+.PHONY: qemu debug gdb spike
+qemu: $(UCOREIMG)
 	$(V)$(QEMU) \
 		-machine virt \
 		-nographic \
 		-bios default \
-		-device loader,file=$(UCOREIMG),addr=0x80200000
+		-kernel $(UCOREIMG)
 
-debug: $(UCOREIMG) $(SWAPIMG) $(SFSIMG)
+debug: $(UCOREIMG)
 	$(V)$(QEMU) \
 		-machine virt \
 		-nographic \
 		-bios default \
-		-device loader,file=$(UCOREIMG),addr=0x80200000\
+		-kernel $(UCOREIMG) \
 		-s -S
 
 gdb:
@@ -246,7 +246,7 @@ run-%: build-%
 	$(V)$(SPIKE) $(UCOREIMG)
 
 run-nox-%: build-%
-	$(V)$(QEMU) -serial mon:stdio $(QEMUOPTS) -nographic
+	$(V)$(QEMU) -machine virt -nographic -bios default -kernel $(UCOREIMG)
 
 build-%: touch
 	$(V)$(MAKE) $(MAKEOPTS) "DEFS+=-DTEST=$* -DTESTSTART=$(RUN_PREFIX)$*_out_start -DTESTSIZE=$(RUN_PREFIX)$*_out_size"
@@ -261,16 +261,14 @@ TOUCH_FILES		:= kern/process/proc.c
 
 MAKEOPTS		:= --quiet --no-print-directory
 
-GRADE_TMP	:= /tmp/lab6_grade
-
 grade:
-	$(V)$(MAKE) $(MAKEOPTS) clean
-	$(V)$(RM) -rf $(GRADE_TMP)
-	$(V)$(MKDIR) $(GRADE_TMP)
-	$(V)tar -C . --exclude=.git --exclude=.vscode --exclude=vcs -cf - . | tar -C $(GRADE_TMP) -xf -
-	$(V)python3 tools/inject.py $(GRADE_TMP)
-	$(V)cd $(GRADE_TMP) && $(SH) tools/grade.sh
-	$(V)$(RM) -rf $(GRADE_TMP)
+	$(V)set -e; \
+	grade_tmp=$$(mktemp -d /tmp/lab6_grade.XXXXXX); \
+	trap '$(RM) -r "$$grade_tmp"' EXIT; \
+	tar --exclude=./$(BINDIR) --exclude=./$(OBJDIR) \
+	    --exclude=.git --exclude=.vscode --exclude=vcs -cf - . | tar -C "$$grade_tmp" -xf -; \
+	python3 tools/inject.py "$$grade_tmp"; \
+	cd "$$grade_tmp" && $(SH) tools/grade.sh
 
 touch:
 	$(V)$(foreach f,$(TOUCH_FILES),$(TOUCH) $(f))

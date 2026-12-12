@@ -96,11 +96,112 @@ void print_regs(struct pushregs *gpr)
 extern struct mm_struct *check_mm_struct;
 
 //lab6 function1-2 YOUR CODE update interrupt_handler
+void interrupt_handler(struct trapframe *tf) {
+    // 去掉 scause 的最高位，得到中断原因编号
+    uintptr_t cause = tf->cause & (((uintptr_t)-1) >> 1);
+
+    switch (cause) {
+        case IRQ_S_TIMER:
+            // Re-arm the timer before returning from the interrupt.
+            clock_set_next_event();
+            ticks++;
+
+            // Let the idle loop/scheduler know that a reschedule is needed.
+            if (current != NULL) {
+                current->need_resched = 1;
+            }
+
+            if (ticks % TICK_NUM == 0) {
+                print_ticks();
+            }
+            break;
+
+        case IRQ_S_SOFT:
+            // 处理Supervisor软件中断
+            cprintf("Supervisor software interrupt\n");
+            break;
+
+
+        default:
+             // 未知中断：输出原因编号
+             cprintf("Unknown interrupt: cause %d\n", (int)cause);
+
+             // 输出完整的TrapFrame用于调试
+             print_trapframe(tf);
+             break;
+
+    }
+}
 
 void kernel_execve_ret(struct trapframe *tf, uintptr_t kstacktop);
 
 
-//lab5 请补充你在lab5中的代码
+void exception_handler(struct trapframe *tf) {
+    if (tf->cause == CAUSE_USER_ECALL) {
+        // ecall has a fixed 32-bit encoding. fork must copy the advanced PC.
+        tf->epc += 4;
+        syscall();
+        return;
+    }
+
+    if (!trap_in_kernel(tf)) {
+        if (tf->cause == CAUSE_STORE_PAGE_FAULT && current != NULL) {
+            int ret = do_pgfault(current->mm, tf->cause, tf->tval);
+            if (ret == 0) {
+                // Retry the original store with the new writable mapping.
+                return;
+            }
+            if (ret == -E_NO_MEM) {
+                do_exit(ret);
+                return;
+            }
+        }
+        cprintf("User exception: cause %lu, epc %08lx, address %08lx\n",
+                tf->cause, tf->epc, tf->tval);
+        do_exit(-E_KILLED);
+        return;
+    }
+
+    switch (tf->cause) {
+
+
+case CAUSE_BREAKPOINT: {
+    // 输出断点异常发生的位置
+    cprintf("Breakpoint at 0x%08x\n", tf->epc);
+
+    // 读取断点指令的低16位
+    uint16_t insn = *(const uint16_t *)(uintptr_t)tf->epc;
+
+    // 根据指令长度更新异常返回地址
+    // 压缩指令为2字节，普通指令为4字节
+    if ((insn & 0x3) == 0x3) {
+        tf->epc += 4;
+    } else {
+        tf->epc += 2;
+    }
+    break;
+}
+
+
+    case CAUSE_ILLEGAL_INSTRUCTION: {
+    cprintf("Illegal instruction at 0x%08x\n", tf->epc);
+
+    uint16_t insn = *(const uint16_t *)(uintptr_t)tf->epc;
+
+    if ((insn & 0x3) == 0x3) {
+        tf->epc += 4;
+    } else {
+        tf->epc += 2;
+    }
+    break;
+}
+
+    default:
+        // 未知异常：输出完整TrapFrame便于调试
+        print_trapframe(tf);
+        break;
+    }
+}
 
 
 static inline void trap_dispatch(struct trapframe *tf)
@@ -122,34 +223,29 @@ static inline void trap_dispatch(struct trapframe *tf)
  * the code in kern/trap/trapentry.S restores the old CPU state saved in the
  * trapframe and then uses the iret instruction to return from the exception.
  * */
-void trap(struct trapframe *tf)
-{
-    // dispatch based on what type of trap occurred
-    //    cputs("some trap");
-    if (current == NULL)
-    {
+void trap(struct trapframe *tf) {
+    if (current == NULL) {
         trap_dispatch(tf);
+        return;
     }
-    else
-    {
-        struct trapframe *otf = current->tf;
-        current->tf = tf;
 
-        bool in_kernel = trap_in_kernel(tf);
+    // Keep the live frame visible to syscalls, and preserve it across nesting.
+    struct trapframe *previous = current->tf;
+    bool from_user = !trap_in_kernel(tf);
+    current->tf = tf;
+    trap_dispatch(tf);
+    current->tf = previous;
 
-        trap_dispatch(tf);
-
-        current->tf = otf;
-        if (!in_kernel)
-        {
-            if (current->flags & PF_EXITING)
-            {
-                do_exit(-E_KILLED);
-            }
-            if (current->need_resched)
-            {
-                schedule();
-            }
+    if (from_user) {
+        if (current->flags & PF_EXITING) {
+            do_exit(-E_KILLED);
+        }
+        if (current->need_resched) {
+            schedule();
+        }
+        // A process can be killed while descheduled inside this trap.
+        if (current->flags & PF_EXITING) {
+            do_exit(-E_KILLED);
         }
     }
 }
