@@ -1,0 +1,3 @@
+lab6 injection complete
+priority:                gmake build-priority failed
+make: *** [Makefile:265: grade] Error 1

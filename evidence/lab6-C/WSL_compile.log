@@ -1,0 +1,4 @@
+make: Entering directory '/home/student/OS2026fall-lab6-C/code'
++ cc kern/trap/trap.c
++ cc kern/schedule/default_sched_stride.c
+make: Leaving directory '/home/student/OS2026fall-lab6-C/code'
