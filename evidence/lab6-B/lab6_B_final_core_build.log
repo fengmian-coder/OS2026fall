@@ -1,0 +1,5 @@
+make: Entering directory '/home/jialu/oslab/OS2026fall-lab6-B/code'
++ cc kern/process/proc.c
+make: 'obj/kern/process/switch.o' is up to date.
+make: 'obj/kern/schedule/sched.o' is up to date.
+make: Leaving directory '/home/jialu/oslab/OS2026fall-lab6-B/code'

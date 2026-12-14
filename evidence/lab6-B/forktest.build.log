@@ -1,0 +1,4 @@
+make: Entering directory '/home/jialu/oslab/OS2026fall-lab6-stride-check/code'
++ cc kern/process/proc.c
++ ld bin/kernel
+make: Leaving directory '/home/jialu/oslab/OS2026fall-lab6-stride-check/code'
