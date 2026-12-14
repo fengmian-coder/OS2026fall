@@ -85,3 +85,42 @@ void wakeup_proc(struct proc_struct *proc)
 }
 
 //lab4 请补充你在lab4中的代码
+
+//lab6 2412074: adapt schedule to the common scheduler framework.
+void
+schedule(void)
+{
+    bool intr_flag;
+    struct proc_struct *next;
+
+    // Protect scheduler state and run queue operations.
+    local_intr_save(intr_flag);
+    {
+        current->need_resched = 0;
+
+        // Requeue the current process if it remains runnable.
+        // The wrapper excludes idleproc from the run queue.
+        if (current->state == PROC_RUNNABLE) {
+            sched_class_enqueue(current);
+        }
+
+        // Select the next process using the active scheduler.
+        if ((next = sched_class_pick_next()) != NULL) {
+            sched_class_dequeue(next);
+        }
+
+        // Fall back to the idle process if no task is runnable.
+        if (next == NULL) {
+            next = idleproc;
+        }
+
+        // Record the scheduling event.
+        next->runs++;
+
+        // Switch context only when the selected process changes.
+        if (next != current) {
+            proc_run(next);
+        }
+    }
+    local_intr_restore(intr_flag);
+}
