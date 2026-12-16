@@ -1,5 +1,6 @@
 #include <proc.h>
 #include <kmalloc.h>
+#include <kmonitor.h>
 #include <string.h>
 #include <sync.h>
 #include <pmm.h>
