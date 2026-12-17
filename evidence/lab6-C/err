@@ -1,0 +1,26 @@
++ cc kern/init/entry.S
++ cc kern/init/init.c
++ cc kern/libs/readline.c
++ cc kern/libs/stdio.c
++ cc kern/debug/kdebug.c
++ cc kern/debug/kmonitor.c
++ cc kern/debug/panic.c
++ cc kern/driver/clock.c
++ cc kern/driver/console.c
++ cc kern/driver/dtb.c
++ cc kern/driver/intr.c
++ cc kern/driver/picirq.c
++ cc kern/trap/trap.c
++ cc kern/trap/trapentry.S
++ cc kern/mm/default_pmm.c
++ cc kern/mm/kmalloc.c
++ cc kern/mm/pmm.c
++ cc kern/mm/vmm.c
++ cc kern/process/entry.S
++ cc kern/process/proc.c
+kern/process/proc.c: In function 'init_main':
+kern/process/proc.c:445:5: error: implicit declaration of function 'kmonitor' [-Wimplicit-function-declaration]
+  445 |     kmonitor(NULL);
+      |     ^~~~~~~~
+make[1]: *** [Makefile:167: obj/kern/process/proc.o] Error 1
+make: *** [Makefile:254: build-priority] Error 2

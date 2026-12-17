@@ -1,0 +1,16 @@
++ ld bin/kernel
+riscv64-unknown-elf-ld: obj/kern/trap/trap.o: in function `trap':
+code/kern/trap/trap.c:226:(.text.trap+0x62): undefined reference to `schedule'
+riscv64-unknown-elf-ld: obj/kern/mm/vmm.o: in function `lock':
+code/kern/sync/sync.h:55:(.text.do_pgfault+0x26): undefined reference to `schedule'
+riscv64-unknown-elf-ld: code/kern/sync/sync.h:55:(.text.copy_to_user+0x2e): undefined reference to `schedule'
+riscv64-unknown-elf-ld: obj/kern/process/proc.o: in function `do_exit':
+code/kern/process/proc.c:332:(.text.do_exit+0xd4): undefined reference to `schedule'
+riscv64-unknown-elf-ld: obj/kern/process/proc.o: in function `setup_pgdir':
+code/kern/process/proc.c:290:(.text.do_fork+0x2b4): undefined reference to `schedule'
+riscv64-unknown-elf-ld: obj/kern/process/proc.o:code/kern/process/proc.c:1140: more undefined references to `schedule' follow
+riscv64-unknown-elf-ld: obj/kern/schedule/sched.o: in function `sched_init':
+code/kern/schedule/sched.c:55:(.text.sched_init+0x0): undefined reference to `default_sched_class'
+riscv64-unknown-elf-ld: obj/kern/syscall/syscall.o: in function `lock':
+code/kern/sync/sync.h:55:(.text.sys_pgdir+0x28): undefined reference to `schedule'
+make: *** [Makefile:175: bin/kernel] Error 1

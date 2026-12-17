@@ -17,17 +17,6 @@
 #include <sbi.h>
 #include <proc.h>
 
-#define TICK_NUM 100
-
-static void print_ticks()
-{
-    cprintf("%d ticks\n", TICK_NUM);
-#ifdef DEBUG_GRADE
-    cprintf("End of Test.\n");
-    panic("EOT: kernel seems ok.");
-#endif
-}
-
 /* idt_init - initialize IDT to each of the entry points in kern/trap/vectors.S */
 void idt_init(void)
 {
@@ -95,7 +84,7 @@ void print_regs(struct pushregs *gpr)
 
 extern struct mm_struct *check_mm_struct;
 
-//lab6 function1-2 YOUR CODE update interrupt_handler
+//lab6 function1-2 2411785 update interrupt_handler
 void interrupt_handler(struct trapframe *tf) {
     // 去掉 scause 的最高位，得到中断原因编号
     uintptr_t cause = tf->cause & (((uintptr_t)-1) >> 1);
@@ -106,13 +95,9 @@ void interrupt_handler(struct trapframe *tf) {
             clock_set_next_event();
             ticks++;
 
-            // Let the idle loop/scheduler know that a reschedule is needed.
+            // The active class accounts for this tick. Reschedule on trap return.
             if (current != NULL) {
-                current->need_resched = 1;
-            }
-
-            if (ticks % TICK_NUM == 0) {
-                print_ticks();
+                sched_class_proc_tick(current);
             }
             break;
 
@@ -221,7 +206,7 @@ static inline void trap_dispatch(struct trapframe *tf)
 /* *
  * trap - handles or dispatches an exception/interrupt. if and when trap() returns,
  * the code in kern/trap/trapentry.S restores the old CPU state saved in the
- * trapframe and then uses the iret instruction to return from the exception.
+ * trapframe and then uses the sret instruction to return from the exception.
  * */
 void trap(struct trapframe *tf) {
     if (current == NULL) {
