@@ -87,7 +87,27 @@ static int sys_lab6_set_priority(uint64_t arg[]){
     lab6_set_priority(priority);
     return 0;
 }
+// Lab6 Challenge 1: install the hints before returning to user mode.
+// In this single-core kernel a syscall runs with local interrupts disabled.
+// All challenge policies read the keys at selection, not at insertion.
+static int sys_ch1_fork(uint64_t args[]) {
+    if (!args[0] || args[0] > 1000000 || !args[1] || args[1] > 65535)
+        return -E_INVAL;
+    int pid = sys_fork(args);
+    if (pid > 0) {
+        struct proc_struct *p = find_proc(pid);
+        assert(p != NULL && p->parent == current);
+        p->ch_hint = (uint32_t)args[0];
+        p->lab6_priority = (uint32_t)args[1];
+    }
+    return pid;
+}
+static int sys_ch1_ticks(uint64_t args[]) {
+    return (int)current->ch_used;
+}
 static int (*syscalls[])(uint64_t arg[]) = {
+    [SYS_ch1_fork] = sys_ch1_fork,
+    [SYS_ch1_ticks] = sys_ch1_ticks,
     [SYS_exit]              sys_exit,
     [SYS_fork]              sys_fork,
     [SYS_wait]              sys_wait,

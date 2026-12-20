@@ -74,3 +74,10 @@ sys_lab6_set_priority(uint64_t priority)
 {
     syscall(SYS_lab6_set_priority, priority, 0, 0, 0);
 }
+
+int ch1_fork(unsigned hint, unsigned weight) {
+    return syscall(SYS_ch1_fork, hint, weight, 0, 0);
+}
+int ch1_ticks(void) {
+    return syscall(SYS_ch1_ticks, 0, 0, 0, 0);
+}

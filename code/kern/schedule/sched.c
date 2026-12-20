@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <assert.h>
 #include <default_sched.h>
+#include <challenge.h>
+#ifndef CH1_POLICY
+#define CH1_POLICY default_sched_class
+#endif
 
 // the list of timer
 static list_entry_t timer_list;
@@ -38,6 +42,7 @@ void sched_class_proc_tick(struct proc_struct *proc)
 {
     if (proc != idleproc)
     {
+        if (proc->ch_used != 0xffffffffU) proc->ch_used++;
         sched_class->proc_tick(rq, proc);
     }
     else
@@ -52,7 +57,7 @@ void sched_init(void)
 {
     list_init(&timer_list);
 
-    sched_class = &default_sched_class;
+    sched_class = &CH1_POLICY;
 
     rq = &__rq;
     rq->max_time_slice = MAX_TIME_SLICE;

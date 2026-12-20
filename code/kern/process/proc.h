@@ -59,6 +59,10 @@ struct proc_struct
     int exit_code;                          // exit code (be sent to parent proc)
     uint32_t wait_state;                    // waiting state
     struct proc_struct *cptr, *yptr, *optr; // relations between processes
+    // Lab6 Challenge 1: alloc_proc zeroes the entire PCB.
+    size_t ch_since;       // ready queue entry time
+    uint32_t ch_hint;      // predicted total CPU ticks (0 = unknown)
+    uint32_t ch_used;      // CPU ticks charged since fork
     struct run_queue *rq;                   // running queue contains Process
     list_entry_t run_link;                  // the entry linked in run queue
     int time_slice;                         // time slice for occupying the CPU
