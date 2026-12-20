@@ -34,5 +34,7 @@ void print_pgdir(void);
 unsigned int gettime_msec(void);
 void lab6_setpriority(uint32_t priority);
 
+int ch1_fork(unsigned hint, unsigned weight);
+int ch1_ticks(void);
 #endif /* !__USER_LIBS_ULIB_H__ */
 
