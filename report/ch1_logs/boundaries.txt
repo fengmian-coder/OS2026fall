@@ -1,0 +1,6 @@
+FIFO PASS
+SJF PASS
+Priority PASS
+HRRN PASS
+SRTF PASS
+PrePriority PASS

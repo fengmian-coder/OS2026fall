@@ -1,0 +1,8 @@
+policy       completion  mean_first  mean_wait  mean_turnaround  late_response  late_turnaround
+RR_scheduler    2431         6.25      11.25            17.25              3                5
+FIFO            1234        12.50      12.50            18.50             10               12
+SJF             2431         5.00       5.00            11.00             10               12
+HRRN            2431         6.00       6.00            12.00             10               12
+Priority        3421         8.00       8.00            14.00             10               12
+SRTF            2431         6.00       6.00            12.00              1                3
+PrePriority     3421         7.00       7.00            13.00              1                3
